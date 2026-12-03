@@ -1,6 +1,8 @@
 import html
 import pandas as pd
-from src.shared import RESULTS_DIR
+from src.shared import PROJECT_DIR
+
+RESULTS_DIR = PROJECT_DIR / "results"
 
 def generate_report(runs, data_dir):
     # It runs one dict per worker count, sorted by workers

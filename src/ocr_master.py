@@ -1,6 +1,7 @@
 import base64
 import csv
 import socket
+import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from math import inf
@@ -18,6 +19,9 @@ class _Batch:
         self._total = len(image_paths)
         self._aborted = False
         self._condition = Condition()
+        self._workers = {}
+        self._start_time = None
+        self._end_time = None
         self.rows = []
 
     def next_task(self, connection):
@@ -28,12 +32,14 @@ class _Batch:
             if self._aborted:
                 raise EOFError("OCR batch aborted")
             if self._pending:
+                if self._start_time is None:
+                    self._start_time = time.perf_counter()
                 task = self._pending.popleft()
                 self._in_progress[connection] = task
                 return task
             return None
 
-    def record_result(self, connection, result):
+    def record_result(self, connection, result, worker_id):
         with self._condition:
             image_id, image_path = self._in_progress[connection]
             result_id = result.get("id")
@@ -45,8 +51,10 @@ class _Batch:
                 raise ValueError("Result must contain text and a valid processing time")
 
             self.rows.append((image_id, image_path.name, text, time_ms))
+            self._workers[worker_id] = None
             del self._in_progress[connection]
             if len(self.rows) == self._total:
+                self._end_time = time.perf_counter()
                 self._condition.notify_all()
 
     def requeue(self, connection):
@@ -65,6 +73,18 @@ class _Batch:
         with self._condition:
             self._aborted = True
             self._condition.notify_all()
+
+    @property
+    def workers(self):
+        with self._condition:
+            return list(self._workers)
+
+    @property
+    def elapsed_time(self):
+        with self._condition:
+            if self._start_time is None or self._end_time is None:
+                return 0.0
+            return self._end_time - self._start_time
 
 
 class OCR_Master:
@@ -87,8 +107,14 @@ class OCR_Master:
             print(f"Listening on 0.0.0.0:{self.port}", flush=True)
             self._serve_batch(server, batch)
 
+        ocr_time_s = batch.elapsed_time
+        workers = batch.workers
+
         self._write_results(batch.rows)
         print(f"Saved {len(image_paths)} OCR results to {self.output_path}")
+        print(f"OCR duration: {ocr_time_s:.4f}s")
+        print(f"Workers ({len(workers)}): {workers}")
+        return workers, ocr_time_s
 
     def _serve_batch(self, server, batch):
         workers = {}
@@ -124,7 +150,11 @@ class OCR_Master:
             with connection, connection.makefile("rwb") as stream:
                 connection.settimeout(self.worker_timeout)
                 while True:
-                    receive_message(stream, "request")
+                    request = receive_message(stream, "request")
+                    raw_id = request.get("worker_id")
+                    worker_id = (
+                        raw_id if isinstance(raw_id, str) and raw_id else f"{address[0]}:{address[1]}"
+                    )
                     task = batch.next_task(connection)
                     if task is None:
                         send_message(stream, {"type": "shutdown"})
@@ -137,7 +167,7 @@ class OCR_Master:
                         "filename": image_path.name,
                         "image": base64.b64encode(image_path.read_bytes()).decode("ascii"),
                     })
-                    batch.record_result(connection, receive_message(stream, "result"))
+                    batch.record_result(connection, receive_message(stream, "result"), worker_id)
         except (ConnectionError, EOFError, TimeoutError, ValueError) as error:
             # The connection is closed before another worker can claim this image.
             task = batch.requeue(connection)
