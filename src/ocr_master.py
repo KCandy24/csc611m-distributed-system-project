@@ -82,9 +82,9 @@ class OCR_Master:
             raise ValueError(f"No PNG images found in {self.image_dir}")
 
         batch = _Batch(image_paths)
-        with socket.create_server(("127.0.0.1", self.port)) as server:
+        with socket.create_server(("0.0.0.0", self.port)) as server:
             server.settimeout(0.1)
-            print(f"Listening on 127.0.0.1:{self.port}", flush=True)
+            print(f"Listening on 0.0.0.0:{self.port}", flush=True)
             self._serve_batch(server, batch)
 
         self._write_results(batch.rows)

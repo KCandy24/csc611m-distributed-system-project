@@ -9,8 +9,6 @@ venv/
 .conda/
 conda-meta/
 
-*.sh
-
 # Pipeline output, created on each run
 data/results/
 
