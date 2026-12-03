@@ -1,0 +1,3 @@
+master_host=10.20.201.48
+master_port=8080
+n_workers=1
