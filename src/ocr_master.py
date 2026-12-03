@@ -91,9 +91,9 @@ class OCR_Master:
     def __init__(self, image_dir, port, output_path, worker_timeout=60.0):
         if not 0 < worker_timeout < inf:
             raise ValueError("Worker timeout must be a positive, finite number")
-        self.image_dir = image_dir
+        self.image_dir = Path(image_dir)
         self.port = port
-        self.output_path = output_path
+        self.output_path = Path(output_path)
         self.worker_timeout = worker_timeout
 
     def run(self):
@@ -111,7 +111,9 @@ class OCR_Master:
         workers = batch.workers
 
         self._write_results(batch.rows)
+        log_path = self._write_log(len(image_paths), workers, ocr_time_s)
         print(f"Saved {len(image_paths)} OCR results to {self.output_path}")
+        print(f"Saved OCR log to {log_path}")
         print(f"OCR duration: {ocr_time_s:.4f}s")
         print(f"Workers ({len(workers)}): {workers}")
         return workers, ocr_time_s
@@ -196,3 +198,28 @@ class OCR_Master:
             temp_path.replace(self.output_path)
         finally:
             temp_path.unlink(missing_ok=True)
+
+    def _write_log(self, total_images, workers, ocr_time_s):
+        log_path = self.output_path.with_suffix(".txt")
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        output_file = NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=log_path.parent,
+            delete=False,
+        )
+        temp_path = Path(output_file.name)
+        try:
+            with output_file:
+                output_file.write(f"CSV Output: {self.output_path.name}\n")
+                output_file.write(f"Total Images: {total_images}\n")
+                output_file.write(f"OCR Duration (s): {ocr_time_s:.4f}\n")
+                output_file.write(f"Worker Count: {len(workers)}\n")
+                output_file.write("Workers:\n")
+                for worker in workers:
+                    output_file.write(f"  - {worker}\n")
+
+            temp_path.replace(log_path)
+        finally:
+            temp_path.unlink(missing_ok=True)
+        return log_path
