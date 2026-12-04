@@ -1,41 +1,41 @@
-import os
-
-from src.ocr_manager import OCR_Manager
-from src.shared import CONFIG_PATH, RESULTS_DIR
+from src.shared import CONFIG_PATH, PROJECT_DIR
 from util.read_config import read_config
 from util.report import generate_report
 
-BENCHMARK_DIR = RESULTS_DIR / "benchmark"
+BENCHMARK_DIR = PROJECT_DIR / "results"
 
+def _parse_log(log_path):
+    workers = None
+    ocr_duration_s = None
 
-def worker_counts():
-    return list(range(1, (os.cpu_count() or 1) + 1))
+    for line in log_path.read_text(encoding="utf-8").splitlines():
+        if line.startswith("Worker Count:"):
+            workers = int(line.split(":", 1)[1].strip())
+        elif line.startswith("OCR Duration (s):"):
+            ocr_duration_s = float(line.split(":", 1)[1].strip())
 
+    if workers is None or ocr_duration_s is None:
+        raise ValueError(f"Missing worker count or OCR duration in {log_path}")
+
+    return workers, ocr_duration_s * 1000.0
 
 def main():
     image_dir, _ = read_config(CONFIG_PATH)
-    counts = worker_counts()
     print(f"image_dir={image_dir}")
-    print(f"worker counts={counts}")
 
     runs = []
-    for n_workers in counts:
-        manager = OCR_Manager(
-            image_dir= image_dir,
-            n_workers= n_workers,
-            file_name= f"ocr_results_{n_workers}_workers",
-            results_dir= BENCHMARK_DIR
-        )
-        file_name, elapsed_ms = manager.dispatch_workers()
-        print(f"{n_workers} workers: {elapsed_ms:.4f} ms")
-
+    for n in range(3):
+        csv_path = BENCHMARK_DIR / f"ocr_{n+1}machines.csv"
+        workers, time_ms = _parse_log(csv_path.with_suffix(".txt"))
         runs.append({
-            "workers": n_workers,
-            "time_ms": elapsed_ms,
-            "csv": BENCHMARK_DIR / (file_name + ".csv"),
+            "workers": workers,
+            "time_ms": time_ms,
+            "csv": csv_path,
         })
 
-    generate_report(runs= runs, data_dir= image_dir)
+    runs.sort(key=lambda run: run["workers"])
+    generate_report(runs=runs, data_dir=image_dir)
+
 
 if __name__ == "__main__":
     main()

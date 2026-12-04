@@ -1,0 +1,3 @@
+master_host=103.231.240.136
+master_port=40304
+n_workers=1
